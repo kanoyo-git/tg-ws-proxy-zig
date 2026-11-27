@@ -1,0 +1,5 @@
+.zig-cache/
+zig-out/
+dist/
+*.log
+.DS_Store

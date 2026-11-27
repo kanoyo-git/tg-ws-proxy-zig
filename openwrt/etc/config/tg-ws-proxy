@@ -1,0 +1,39 @@
+config proxy 'main'
+	option enabled '0'
+	option host '0.0.0.0'
+	option port '1443'
+	# Auto-generated (32 hex chars) on first service start if left empty
+	option secret ''
+	# Optional SNI domain for Fake TLS (ee-secret) masking, e.g. 'example.com'
+	option fake_tls_domain ''
+	# Target Telegram DC -> IP mappings (default DC2 and DC4)
+	list dc_ip '2:149.154.167.220'
+	list dc_ip '4:149.154.167.220'
+	# Tuned for Cudy WR3000H v1 (256 MB RAM)
+	option pool_size '4'
+	# 0 = Linux kernel TCP auto-tuning (recommended for max throughput); >0 sets SO_RCVBUF/SO_SNDBUF in KB
+	option buf_kb '0'
+	# DPI bypass & anti-throttling
+	option dpi_mode 'tlsrec+split'
+	option dpi_split_delay_ms '2'
+	# 0 = disabled; try 88, 128, or 536 (TCP_MAXSEG before connect) if ISP throttles handshake
+	option dpi_mss '0'
+	option dpi_http_split '1'
+	option dpi_http_mix_case '0'
+	option prefer_fronting '0'
+	# Active 16KB-freeze stall abort timeout in seconds (0 disables)
+	option stall_timeout '12'
+	# Example domain-fronting SNI list:
+	# list fronting_sni 'sprinthost.ru'
+	# list fronting_sni 'vk.com'
+	# Cloudflare WebSocket proxy fallback
+	option cfproxy '1'
+	# Example custom Cloudflare-proxied domain(s):
+	# list cfproxy_domain 'ws.example.com'
+	# Example Cloudflare Worker domain(s):
+	# list cfproxy_worker_domain 'tg-ws.example.workers.dev'
+	option no_secure '0'
+	option proxy_protocol '0'
+	option force_test_dc '0'
+	option insecure '0'
+	option verbose '0'

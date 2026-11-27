@@ -1,0 +1,14 @@
+{
+	"admin/services/tg-ws-proxy": {
+		"title": "TG WS Proxy",
+		"order": 90,
+		"action": {
+			"type": "view",
+			"path": "tg-ws-proxy/config"
+		},
+		"depends": {
+			"acl": [ "luci-app-tg-ws-proxy" ],
+			"uci": { "tg-ws-proxy": true }
+		}
+	}
+}

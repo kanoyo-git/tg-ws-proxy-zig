@@ -1,0 +1,21 @@
+{
+	"luci-app-tg-ws-proxy": {
+		"description": "Grant UCI, ubus service/network, and logread access for TG WS Proxy",
+		"read": {
+			"ubus": {
+				"service": [ "list" ],
+				"network.interface": [ "dump" ]
+			},
+			"uci": [ "tg-ws-proxy", "network" ],
+			"file": {
+				"/sbin/logread": [ "exec" ]
+			}
+		},
+		"write": {
+			"uci": [ "tg-ws-proxy" ],
+			"file": {
+				"/etc/init.d/tg-ws-proxy": [ "exec" ]
+			}
+		}
+	}
+}

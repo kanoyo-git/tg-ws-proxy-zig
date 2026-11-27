@@ -1,0 +1,144 @@
+#!/bin/sh /etc/rc.common
+
+USE_PROCD=1
+START=95
+STOP=10
+
+PROG=/usr/bin/tg-ws-proxy
+CONF=tg-ws-proxy
+
+generate_secret() {
+	local hex=""
+	if command -v hexdump >/dev/null 2>&1; then
+		hex="$(hexdump -vn16 -e'4/4 "%08x"' /dev/urandom 2>/dev/null || true)"
+	fi
+	if [ "${#hex}" -ne 32 ]; then
+		hex="$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+	fi
+	printf '%s' "$hex"
+}
+
+is_valid_hex32() {
+	printf '%s' "$1" | grep -Eq '^[0-9a-fA-F]{32}$'
+}
+
+append_dc_ip() {
+	local val="$1"
+	[ -n "$val" ] || return 0
+	procd_append_param command --dc-ip "$val"
+	dc_ip_count=$((dc_ip_count + 1))
+}
+
+append_cfproxy_domain() {
+	local val="$1"
+	[ -n "$val" ] || return 0
+	procd_append_param command --cfproxy-domain "$val"
+}
+
+append_cfproxy_worker_domain() {
+	local val="$1"
+	[ -n "$val" ] || return 0
+	procd_append_param command --cfproxy-worker-domain "$val"
+}
+
+append_fronting_sni() {
+	local val="$1"
+	[ -n "$val" ] || return 0
+	procd_append_param command --fronting-sni "$val"
+}
+
+start_service() {
+	local enabled host port secret fake_tls_domain
+	local pool_size buf_kb cfproxy no_secure proxy_protocol force_test_dc insecure verbose
+	local dpi_mode dpi_split_delay_ms dpi_mss dpi_http_split dpi_http_mix_case prefer_fronting stall_timeout
+
+	config_load "$CONF"
+
+	config_get_bool enabled main enabled 0
+	[ "$enabled" -eq 1 ] || return 0
+
+	config_get host main host "0.0.0.0"
+	config_get port main port "1443"
+	config_get secret main secret ""
+	config_get fake_tls_domain main fake_tls_domain ""
+	config_get pool_size main pool_size "2"
+	config_get buf_kb main buf_kb "0"
+	config_get_bool cfproxy main cfproxy 1
+	config_get_bool no_secure main no_secure 0
+	config_get_bool proxy_protocol main proxy_protocol 0
+	config_get_bool force_test_dc main force_test_dc 0
+	config_get_bool insecure main insecure 0
+	config_get_bool verbose main verbose 0
+	config_get dpi_mode main dpi_mode "tlsrec+split"
+	config_get dpi_split_delay_ms main dpi_split_delay_ms "2"
+	config_get dpi_mss main dpi_mss "0"
+	config_get_bool dpi_http_split main dpi_http_split 1
+	config_get_bool dpi_http_mix_case main dpi_http_mix_case 0
+	config_get_bool prefer_fronting main prefer_fronting 0
+	config_get stall_timeout main stall_timeout "12"
+
+	if [ -z "$secret" ] || ! is_valid_hex32 "$secret"; then
+		secret="$(generate_secret)"
+		if [ -n "$secret" ] && is_valid_hex32 "$secret"; then
+			uci set "${CONF}.main.secret=${secret}"
+			uci commit "$CONF"
+		else
+			logger -t tg-ws-proxy -p daemon.err "Failed to generate 32-char hex secret"
+			return 1
+		fi
+	fi
+
+	procd_open_instance
+	procd_set_param command "$PROG"
+	procd_append_param command --host "$host"
+	procd_append_param command --port "$port"
+	procd_append_param command --secret "$secret"
+	procd_append_param command --buf-kb "$buf_kb"
+	procd_append_param command --pool-size "$pool_size"
+	procd_append_param command --dpi-mode "$dpi_mode"
+	procd_append_param command --dpi-split-delay-ms "$dpi_split_delay_ms"
+	procd_append_param command --stall-timeout "$stall_timeout"
+
+	case "$dpi_mss" in
+		''|*[!0-9]*) ;;
+		*)
+			if [ "$dpi_mss" -gt 0 ]; then
+				procd_append_param command --dpi-mss "$dpi_mss"
+			fi
+			;;
+	esac
+
+	dc_ip_count=0
+	config_list_foreach main dc_ip append_dc_ip
+	if [ "$dc_ip_count" -eq 0 ]; then
+		procd_append_param command --no-dc-ip
+	fi
+
+	if [ -n "$fake_tls_domain" ]; then
+		procd_append_param command --fake-tls-domain "$fake_tls_domain"
+	fi
+
+	config_list_foreach main cfproxy_domain append_cfproxy_domain
+	config_list_foreach main cfproxy_worker_domain append_cfproxy_worker_domain
+	config_list_foreach main fronting_sni append_fronting_sni
+
+	[ "$cfproxy" -eq 0 ] && procd_append_param command --no-cfproxy
+	[ "$no_secure" -eq 1 ] && procd_append_param command --no-secure
+	[ "$proxy_protocol" -eq 1 ] && procd_append_param command --proxy-protocol
+	[ "$force_test_dc" -eq 1 ] && procd_append_param command --force-test-dc
+	[ "$insecure" -eq 1 ] && procd_append_param command --insecure
+	[ "$dpi_http_split" -eq 0 ] && procd_append_param command --no-dpi-http-split
+	[ "$dpi_http_mix_case" -eq 1 ] && procd_append_param command --dpi-http-mix-case
+	[ "$prefer_fronting" -eq 1 ] && procd_append_param command --prefer-fronting
+	[ "$verbose" -eq 1 ] && procd_append_param command -v
+
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_set_param limits nofile="4096 4096"
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger "$CONF"
+}
